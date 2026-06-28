@@ -1,5 +1,5 @@
 import { fileURLToPath, URL } from 'node:url'
-
+import tailwindcss from '@tailwindcss/vite'
 import { defineConfig, lazyPlugins } from 'vite-plus'
 import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
@@ -19,7 +19,7 @@ export default defineConfig({
     semi: false,
     singleQuote: true,
   },
-  plugins: lazyPlugins(() => [vue(), vueJsx(), vueDevTools()]),
+  plugins: lazyPlugins(() => [vue(), vueJsx(), vueDevTools(), tailwindcss()]),
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
