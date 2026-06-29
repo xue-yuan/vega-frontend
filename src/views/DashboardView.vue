@@ -1,0 +1,1967 @@
+<script setup lang="ts">
+import { ref, onMounted, computed, watch, nextTick } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import { api } from '@/lib/api'
+import QRCode from 'qrcode'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  Link2,
+  Copy,
+  Check,
+  Trash2,
+  BarChart3,
+  Edit2,
+  Lock,
+  Unlock,
+  LogOut,
+  User,
+  Settings,
+  Plus,
+  Globe,
+  ExternalLink,
+  ChevronRight,
+  TrendingUp,
+  Calendar,
+  Upload,
+  QrCode,
+  Zap,
+  MoreVertical,
+  MousePointerClick,
+  Smartphone,
+  Monitor,
+  ChevronLeft,
+} from '@lucide/vue'
+
+import { Line, Pie } from 'vue-chartjs'
+import {
+  Chart as ChartJS,
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  Title,
+  Tooltip,
+  Legend,
+  ArcElement,
+} from 'chart.js'
+
+ChartJS.register(
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  Title,
+  Tooltip,
+  Legend,
+  ArcElement,
+)
+
+const router = useRouter()
+const authStore = useAuthStore()
+
+const links = ref<any[]>([])
+const routeIDInput = ref('')
+const isUpdatingRouteID = ref(false)
+const routeIDError = ref('')
+const routeIDSuccess = ref(false)
+
+const currentPage = ref(1)
+const pageSize = ref(6)
+const totalPages = computed(() => Math.ceil(links.value.length / pageSize.value))
+const paginatedLinks = computed(() => {
+  return links.value.slice(
+    (currentPage.value - 1) * pageSize.value,
+    currentPage.value * pageSize.value,
+  )
+})
+
+const originalUrl = ref('')
+const customHash = ref('')
+const enablePassword = ref(false)
+const password = ref('')
+const enableOg = ref(false)
+const ogTitle = ref('')
+const ogDescription = ref('')
+const ogImage = ref('')
+const enableExpiration = ref(false)
+const expiresAt = ref('')
+const enableOneTime = ref(false)
+const fallbackUrl = ref('')
+const isABTest = ref(false)
+const abDestinations = ref<Array<{ url: string; weight: number }>>([
+  { url: '', weight: 50 },
+  { url: '', weight: 50 },
+])
+const enableDevice = ref(false)
+const iosUrl = ref('')
+const androidUrl = ref('')
+const desktopUrl = ref('')
+const isGeoTargeted = ref(false)
+const geoRules = ref<Array<{ country_code: string; url: string }>>([])
+const isCreating = ref(false)
+const createError = ref('')
+
+const showEditDialog = ref(false)
+const editingLink = ref<any>(null)
+const editPassword = ref('')
+const editClearPassword = ref(false)
+const editOgTitle = ref('')
+const editOgDescription = ref('')
+const editOgImage = ref('')
+const editExpiresAt = ref('')
+const editClearExpiration = ref(false)
+const editIsOneTime = ref(false)
+const editFallbackUrl = ref('')
+const editIsABTest = ref(false)
+const editABDestinations = ref<Array<{ url: string; weight: number }>>([])
+const editEnableDevice = ref(false)
+const editIosUrl = ref('')
+const editAndroidUrl = ref('')
+const editDesktopUrl = ref('')
+const editIsGeoTargeted = ref(false)
+const editGeoRules = ref<Array<{ country_code: string; url: string }>>([])
+const isEditing = ref(false)
+const editError = ref('')
+
+const showQrDialog = ref(false)
+const qrLink = ref<any>(null)
+const qrFgColor = ref('#10b981')
+const qrBgColor = ref('#09090b')
+const qrCanvas = ref<HTMLCanvasElement | null>(null)
+
+const showAnalyticsDialog = ref(false)
+const analyticsLink = ref<any>(null)
+const analyticsData = ref<any>(null)
+const isLoadingAnalytics = ref(false)
+const copiedLinkId = ref<number | null>(null)
+const showProfileDialog = ref(false)
+
+const fetchLinks = async () => {
+  try {
+    const res = await api.get('/links')
+    links.value = res
+    if (currentPage.value > totalPages.value) {
+      currentPage.value = Math.max(1, totalPages.value)
+    }
+  } catch (err) {
+    console.error('Failed to fetch links', err)
+  }
+}
+
+onMounted(() => {
+  if (authStore.user?.route_id) {
+    routeIDInput.value = '@' + authStore.user.route_id
+  }
+  fetchLinks()
+})
+
+const handleLogout = () => {
+  authStore.logout()
+  router.push('/login')
+}
+
+const handleUpdateRouteID = async () => {
+  if (!routeIDInput.value) return
+  try {
+    isUpdatingRouteID.value = true
+    routeIDError.value = ''
+    routeIDSuccess.value = false
+    const res = await api.put('/auth/profile', { route_id: routeIDInput.value })
+    authStore.updateRouteID(res.route_id)
+    routeIDInput.value = '@' + res.route_id
+    routeIDSuccess.value = true
+    setTimeout(() => {
+      routeIDSuccess.value = false
+    }, 3000)
+  } catch (err: any) {
+    routeIDError.value = err.message || 'Failed to update custom route ID'
+  } finally {
+    isUpdatingRouteID.value = false
+  }
+}
+
+const handleCreateLink = async () => {
+  if (!originalUrl.value) return
+  try {
+    isCreating.value = true
+    createError.value = ''
+
+    const payload: any = {
+      original_url: originalUrl.value,
+    }
+
+    if (customHash.value.trim()) {
+      payload.custom_hash = customHash.value.trim()
+    }
+
+    if (enablePassword.value && password.value) {
+      payload.password = password.value
+    }
+
+    if (enableOg.value) {
+      if (ogTitle.value.trim()) payload.og_title = ogTitle.value.trim()
+      if (ogDescription.value.trim()) payload.og_description = ogDescription.value.trim()
+      if (ogImage.value.trim()) payload.og_image = ogImage.value.trim()
+    }
+
+    if (enableExpiration.value && expiresAt.value) {
+      payload.expires_at = new Date(expiresAt.value).toISOString()
+    }
+
+    payload.is_one_time = enableOneTime.value
+    if (fallbackUrl.value.trim()) {
+      payload.fallback_url = fallbackUrl.value.trim()
+    }
+
+    payload.is_ab_test = isABTest.value
+    if (isABTest.value) {
+      payload.ab_destinations = abDestinations.value
+        .filter((d) => d.url.trim() !== '')
+        .map((d) => ({ url: d.url.trim(), weight: Number(d.weight) }))
+    }
+
+    if (enableDevice.value) {
+      if (iosUrl.value.trim()) payload.ios_url = iosUrl.value.trim()
+      if (androidUrl.value.trim()) payload.android_url = androidUrl.value.trim()
+      if (desktopUrl.value.trim()) payload.desktop_url = desktopUrl.value.trim()
+    }
+
+    payload.is_geo_targeted = isGeoTargeted.value
+    if (isGeoTargeted.value) {
+      payload.geo_rules = geoRules.value
+        .filter((r) => r.country_code.trim() !== '' && r.url.trim() !== '')
+        .map((r) => ({ country_code: r.country_code.trim().toUpperCase(), url: r.url.trim() }))
+    }
+
+    await api.post('/links', payload)
+
+    originalUrl.value = ''
+    customHash.value = ''
+    enablePassword.value = false
+    password.value = ''
+    enableOg.value = false
+    ogTitle.value = ''
+    ogDescription.value = ''
+    ogImage.value = ''
+    enableExpiration.value = false
+    expiresAt.value = ''
+    enableOneTime.value = false
+    fallbackUrl.value = ''
+    isABTest.value = false
+    abDestinations.value = [
+      { url: '', weight: 50 },
+      { url: '', weight: 50 },
+    ]
+    enableDevice.value = false
+    iosUrl.value = ''
+    androidUrl.value = ''
+    desktopUrl.value = ''
+    isGeoTargeted.value = false
+    geoRules.value = []
+
+    await fetchLinks()
+  } catch (err: any) {
+    createError.value = err.message || 'Failed to create short URL.'
+  } finally {
+    isCreating.value = false
+  }
+}
+
+const openEditModal = (link: any) => {
+  editingLink.value = link
+  editPassword.value = ''
+  editClearPassword.value = false
+  editOgTitle.value = link.og_title || ''
+  editOgDescription.value = link.og_description || ''
+  editOgImage.value = link.og_image || ''
+  editExpiresAt.value = link.expires_at
+    ? new Date(link.expires_at).toISOString().substring(0, 16)
+    : ''
+  editClearExpiration.value = false
+  editIsOneTime.value = link.is_one_time || false
+  editFallbackUrl.value = link.fallback_url || ''
+
+  editIsABTest.value = link.is_ab_test || false
+  editABDestinations.value =
+    link.ab_destinations && link.ab_destinations.length > 0
+      ? link.ab_destinations.map((d: any) => ({ url: d.url, weight: d.weight }))
+      : [
+          { url: '', weight: 50 },
+          { url: '', weight: 50 },
+        ]
+
+  editEnableDevice.value = !!(link.ios_url || link.android_url || link.desktop_url)
+  editIosUrl.value = link.ios_url || ''
+  editAndroidUrl.value = link.android_url || ''
+  editDesktopUrl.value = link.desktop_url || ''
+
+  editIsGeoTargeted.value = link.is_geo_targeted || false
+  editGeoRules.value =
+    link.geo_rules && link.geo_rules.length > 0
+      ? link.geo_rules.map((r: any) => ({ country_code: r.country_code, url: r.url }))
+      : []
+
+  editError.value = ''
+  showEditDialog.value = true
+}
+
+const handleUpdateLink = async () => {
+  if (!editingLink.value) return
+  try {
+    isEditing.value = true
+    editError.value = ''
+
+    const payload: any = {
+      clear_password: editClearPassword.value,
+      og_title: editOgTitle.value.trim() || null,
+      og_description: editOgDescription.value.trim() || null,
+      og_image: editOgImage.value.trim() || null,
+      clear_expiration: editClearExpiration.value,
+      is_one_time: editIsOneTime.value,
+      fallback_url: editFallbackUrl.value.trim() || null,
+      is_ab_test: editIsABTest.value,
+      ab_destinations: editABDestinations.value
+        .filter((d) => d.url.trim() !== '')
+        .map((d) => ({ url: d.url.trim(), weight: Number(d.weight) })),
+      ios_url: editEnableDevice.value ? editIosUrl.value.trim() || null : null,
+      android_url: editEnableDevice.value ? editAndroidUrl.value.trim() || null : null,
+      desktop_url: editEnableDevice.value ? editDesktopUrl.value.trim() || null : null,
+      is_geo_targeted: editIsGeoTargeted.value,
+      geo_rules: editIsGeoTargeted.value
+        ? editGeoRules.value
+            .filter((r) => r.country_code.trim() !== '' && r.url.trim() !== '')
+            .map((r) => ({ country_code: r.country_code.trim().toUpperCase(), url: r.url.trim() }))
+        : [],
+    }
+
+    if (!editClearPassword.value && editPassword.value) {
+      payload.password = editPassword.value
+    }
+
+    if (!editClearExpiration.value && editExpiresAt.value) {
+      payload.expires_at = new Date(editExpiresAt.value).toISOString()
+    }
+
+    await api.put(`/links/${editingLink.value.id}`, payload)
+    showEditDialog.value = false
+    await fetchLinks()
+  } catch (err: any) {
+    editError.value = err.message || 'Failed to update short URL.'
+  } finally {
+    isEditing.value = false
+  }
+}
+
+const uploadOgImage = async (event: Event, target: 'create' | 'edit') => {
+  const fileInput = event.target as HTMLInputElement
+  if (!fileInput.files || fileInput.files.length === 0) return
+
+  const file = fileInput.files[0]
+  if (!file) return
+  const formData = new FormData()
+  formData.append('image', file)
+
+  try {
+    if (target === 'create') {
+      isCreating.value = true
+    } else {
+      isEditing.value = true
+    }
+    const res = await api.upload('/upload', formData)
+    if (res.url) {
+      if (target === 'create') {
+        ogImage.value = res.url
+      } else {
+        editOgImage.value = res.url
+      }
+    }
+  } catch (err: any) {
+    alert(err.message || 'Failed to upload image')
+  } finally {
+    if (target === 'create') {
+      isCreating.value = false
+    } else {
+      isEditing.value = false
+    }
+    fileInput.value = ''
+  }
+}
+
+const handleDeleteLink = async (id: number) => {
+  if (!confirm('Are you sure you want to delete this short link?')) return
+  try {
+    await api.delete(`/links/${id}`)
+    await fetchLinks()
+  } catch (err: any) {
+    alert(err.message || 'Failed to delete link.')
+  }
+}
+
+const openQrModal = (link: any) => {
+  qrLink.value = link
+  showQrDialog.value = true
+}
+
+const addABDestination = () => {
+  abDestinations.value.push({ url: '', weight: 50 })
+}
+const removeABDestination = (index: number) => {
+  abDestinations.value.splice(index, 1)
+}
+const addGeoRule = () => {
+  geoRules.value.push({ country_code: '', url: '' })
+}
+const removeGeoRule = (index: number) => {
+  geoRules.value.splice(index, 1)
+}
+
+const addEditABDestination = () => {
+  editABDestinations.value.push({ url: '', weight: 50 })
+}
+const removeEditABDestination = (index: number) => {
+  editABDestinations.value.splice(index, 1)
+}
+const addEditGeoRule = () => {
+  editGeoRules.value.push({ country_code: '', url: '' })
+}
+const removeEditGeoRule = (index: number) => {
+  editGeoRules.value.splice(index, 1)
+}
+
+const generateQrCode = () => {
+  if (!qrCanvas.value || !qrLink.value) return
+  const url = `${api.baseUrl}/r/${qrLink.value.hash}`
+  QRCode.toCanvas(
+    qrCanvas.value,
+    url,
+    {
+      width: 256,
+      margin: 2,
+      color: {
+        dark: qrFgColor.value,
+        light: qrBgColor.value,
+      },
+    },
+    (err) => {
+      if (err) console.error('Failed to generate QR Code', err)
+    },
+  )
+}
+
+watch([showQrDialog, qrFgColor, qrBgColor], async () => {
+  if (showQrDialog.value) {
+    await nextTick()
+    generateQrCode()
+  }
+})
+
+const downloadQrCode = () => {
+  if (!qrCanvas.value || !qrLink.value) return
+  const dataURL = qrCanvas.value.toDataURL('image/png')
+  const link = document.createElement('a')
+  link.href = dataURL
+  link.download = `qrcode_${qrLink.value.hash}.png`
+  link.click()
+}
+
+const openAnalytics = async (link: any) => {
+  analyticsLink.value = link
+  analyticsData.value = null
+  isLoadingAnalytics.value = true
+  showAnalyticsDialog.value = true
+
+  try {
+    const res = await api.get(`/analytics/${link.id}`)
+    analyticsData.value = res
+  } catch (err: any) {
+    console.error('Failed to load analytics', err)
+  } finally {
+    isLoadingAnalytics.value = false
+  }
+}
+
+const getFullShortLink = (link: any) => {
+  const routeID = authStore.user?.route_id
+  if (routeID) {
+    return `${api.baseUrl}/@${routeID}/${link.hash}`
+  }
+  return `${api.baseUrl}/r/${link.hash}`
+}
+
+const copyToClipboard = (link: any) => {
+  const fullLink = getFullShortLink(link)
+  navigator.clipboard.writeText(fullLink)
+  copiedLinkId.value = link.id
+  setTimeout(() => {
+    copiedLinkId.value = null
+  }, 2000)
+}
+
+const chartColors = ['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#6b7280']
+
+const lineChartData = computed(() => {
+  if (!analyticsData.value) return null
+  const trend = analyticsData.value.clicks_trend
+  return {
+    labels: trend.map((t: any) => t.date.substring(5)),
+    datasets: [
+      {
+        label: 'Clicks',
+        data: trend.map((t: any) => t.count),
+        borderColor: '#10b981',
+        backgroundColor: 'rgba(16, 185, 129, 0.1)',
+        tension: 0.4,
+        fill: true,
+        pointBackgroundColor: '#10b981',
+        pointHoverRadius: 7,
+      },
+    ],
+  }
+})
+
+const getPieChartData = (dataArray: any[]) => {
+  if (!dataArray || dataArray.length === 0) return null
+  return {
+    labels: dataArray.map((d) => d.name || 'Direct/Unknown'),
+    datasets: [
+      {
+        data: dataArray.map((d) => d.value),
+        backgroundColor: chartColors.slice(0, dataArray.length),
+        borderWidth: 1,
+        borderColor: '#1e1b4b',
+      },
+    ],
+  }
+}
+
+const chartOptions = {
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: {
+    legend: {
+      labels: {
+        color: '#a3a3a3',
+        font: { family: 'Geist, sans-serif', size: 11 },
+      },
+    },
+  },
+  scales: {
+    y: {
+      grid: { color: 'rgba(255, 255, 255, 0.05)' },
+      ticks: {
+        color: '#a3a3a3',
+        font: { family: 'Geist, sans-serif' },
+        precision: 0,
+      },
+    },
+    x: {
+      grid: { display: false },
+      ticks: { color: '#a3a3a3', font: { family: 'Geist, sans-serif' } },
+    },
+  },
+}
+
+const pieOptions = {
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: {
+    legend: {
+      position: 'bottom' as const,
+      labels: {
+        color: '#d4d4d4',
+        boxWidth: 10,
+        font: { family: 'Geist, sans-serif', size: 10 },
+      },
+    },
+  },
+}
+</script>
+
+<template>
+  <div
+    class="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col font-sans selection:bg-emerald-500/30 selection:text-emerald-300"
+  >
+    <header
+      class="border-b border-neutral-800/80 bg-neutral-950/80 backdrop-blur-md sticky top-0 z-40"
+    >
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <div
+            class="bg-gradient-to-tr from-emerald-500 to-teal-400 p-1.5 rounded-lg text-neutral-950 font-bold shadow-[0_0_15px_rgba(16,185,129,0.2)]"
+          >
+            <Link2 class="w-5 h-5 stroke-[2.5]" />
+          </div>
+          <span
+            class="text-xl font-bold tracking-tight bg-gradient-to-r from-neutral-50 via-neutral-200 to-neutral-400 bg-clip-text text-transparent"
+          >
+            Vega Dashboard
+          </span>
+        </div>
+
+        <div class="flex items-center gap-4">
+          <Button
+            variant="ghost"
+            class="text-neutral-400 hover:text-neutral-50 hover:bg-neutral-900 border border-neutral-800/60 rounded-xl"
+            @click="showProfileDialog = true"
+          >
+            <User class="w-4 h-4 mr-2 text-emerald-400" />
+            <span class="hidden sm:inline font-medium">
+              {{
+                authStore.user?.route_id ? `@${authStore.user.route_id}` : 'Claim Custom Route ID'
+              }}
+            </span>
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="icon"
+            class="text-neutral-400 hover:text-rose-400 hover:bg-neutral-900 border border-neutral-800/60 rounded-xl shrink-0"
+            @click="handleLogout"
+          >
+            <LogOut class="w-4 h-4" />
+          </Button>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10">
+      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+          <h2
+            class="text-3xl font-extrabold tracking-tight bg-gradient-to-br from-neutral-50 to-neutral-400 bg-clip-text text-transparent"
+          >
+            Welcome back, {{ authStore.user?.name }}
+          </h2>
+          <p class="text-neutral-400 text-sm mt-1">
+            Create, secure, and monitor your personalized short URLs.
+          </p>
+        </div>
+      </div>
+
+      <div class="space-y-8">
+        <div class="space-y-6">
+          <Card
+            class="bg-neutral-900/40 border-neutral-800/80 backdrop-blur-xl rounded-2xl shadow-xl"
+          >
+            <CardHeader>
+              <CardTitle class="text-lg font-bold text-neutral-100 flex items-center gap-2">
+                <Plus class="w-5 h-5 text-emerald-400" />
+                Shorten a URL
+              </CardTitle>
+              <CardDescription class="text-neutral-400">
+                Generate clean, branded, and protected short URLs.
+              </CardDescription>
+            </CardHeader>
+            <CardContent class="space-y-4">
+              <div class="space-y-2">
+                <label class="text-xs font-semibold text-neutral-400 uppercase tracking-wider"
+                  >Destination URL</label
+                >
+                <Input
+                  v-model="originalUrl"
+                  placeholder="https://example.com/very-long-path..."
+                  class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl"
+                />
+              </div>
+
+              <div class="space-y-2">
+                <div class="flex justify-between items-center">
+                  <label class="text-xs font-semibold text-neutral-400 uppercase tracking-wider"
+                    >Custom Link Path</label
+                  >
+                  <span class="text-xs text-neutral-500 font-medium">Supports Emoji, Chinese</span>
+                </div>
+                <div class="flex items-center">
+                  <span
+                    class="bg-neutral-850 px-3 py-2 text-xs border border-r-0 border-neutral-800 rounded-l-xl text-neutral-400 font-semibold font-mono truncate max-w-[150px]"
+                  >
+                    /{{ authStore.user?.route_id ? `@${authStore.user.route_id}` : 'r' }}/
+                  </span>
+                  <Input
+                    v-model="customHash"
+                    placeholder="my-link, 😊, 測試"
+                    class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-r-xl rounded-l-none flex-1"
+                  />
+                </div>
+              </div>
+
+              <div class="space-y-4 pt-2">
+                <label class="text-xs font-semibold text-neutral-400 uppercase tracking-wider block"
+                  >Advanced Features</label
+                >
+                <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                  <div
+                    @click="enablePassword = !enablePassword"
+                    :class="[
+                      'cursor-pointer select-none transition-all duration-300 border rounded-xl p-3.5 flex flex-col justify-between min-h-[100px]',
+                      enablePassword
+                        ? 'bg-emerald-950/20 border-emerald-500/30 text-emerald-400 shadow-md shadow-emerald-500/5'
+                        : 'bg-neutral-950/40 border-neutral-800/60 text-neutral-400 hover:bg-neutral-900/40 hover:border-neutral-700/60',
+                    ]"
+                  >
+                    <div class="flex items-start justify-between">
+                      <Lock
+                        class="w-5 h-5"
+                        :class="enablePassword ? 'text-emerald-400' : 'text-neutral-400'"
+                      />
+                      <div
+                        :class="[
+                          'w-4.5 h-4.5 rounded-full border flex items-center justify-center transition-colors duration-200',
+                          enablePassword
+                            ? 'bg-emerald-500 border-emerald-400 text-neutral-950'
+                            : 'border-neutral-800 bg-neutral-950',
+                        ]"
+                      >
+                        <Check v-if="enablePassword" class="w-3 h-3 stroke-[3]" />
+                      </div>
+                    </div>
+                    <div>
+                      <div class="text-xs font-bold text-neutral-200">Password Protect</div>
+                      <div class="text-[10px] text-neutral-500 leading-tight mt-0.5">
+                        Restrict access with a secure password
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    @click="enableOg = !enableOg"
+                    :class="[
+                      'cursor-pointer select-none transition-all duration-300 border rounded-xl p-3.5 flex flex-col justify-between min-h-[100px]',
+                      enableOg
+                        ? 'bg-emerald-950/20 border-emerald-500/30 text-emerald-400 shadow-md shadow-emerald-500/5'
+                        : 'bg-neutral-950/40 border-neutral-800/60 text-neutral-400 hover:bg-neutral-900/40 hover:border-neutral-700/60',
+                    ]"
+                  >
+                    <div class="flex items-start justify-between">
+                      <Globe
+                        class="w-5 h-5"
+                        :class="enableOg ? 'text-emerald-400' : 'text-neutral-400'"
+                      />
+                      <div
+                        :class="[
+                          'w-4.5 h-4.5 rounded-full border flex items-center justify-center transition-colors duration-200',
+                          enableOg
+                            ? 'bg-emerald-500 border-emerald-400 text-neutral-950'
+                            : 'border-neutral-800 bg-neutral-950',
+                        ]"
+                      >
+                        <Check v-if="enableOg" class="w-3 h-3 stroke-[3]" />
+                      </div>
+                    </div>
+                    <div>
+                      <div class="text-xs font-bold text-neutral-200">Custom OG Metadata</div>
+                      <div class="text-[10px] text-neutral-500 leading-tight mt-0.5">
+                        Set custom title, description & image previews
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    @click="enableExpiration = !enableExpiration"
+                    :class="[
+                      'cursor-pointer select-none transition-all duration-300 border rounded-xl p-3.5 flex flex-col justify-between min-h-[100px]',
+                      enableExpiration
+                        ? 'bg-emerald-950/20 border-emerald-500/30 text-emerald-400 shadow-md shadow-emerald-500/5'
+                        : 'bg-neutral-950/40 border-neutral-800/60 text-neutral-400 hover:bg-neutral-900/40 hover:border-neutral-700/60',
+                    ]"
+                  >
+                    <div class="flex items-start justify-between">
+                      <Calendar
+                        class="w-5 h-5"
+                        :class="enableExpiration ? 'text-emerald-400' : 'text-neutral-400'"
+                      />
+                      <div
+                        :class="[
+                          'w-4.5 h-4.5 rounded-full border flex items-center justify-center transition-colors duration-200',
+                          enableExpiration
+                            ? 'bg-emerald-500 border-emerald-400 text-neutral-950'
+                            : 'border-neutral-800 bg-neutral-950',
+                        ]"
+                      >
+                        <Check v-if="enableExpiration" class="w-3 h-3 stroke-[3]" />
+                      </div>
+                    </div>
+                    <div>
+                      <div class="text-xs font-bold text-neutral-200">Link Expiration</div>
+                      <div class="text-[10px] text-neutral-500 leading-tight mt-0.5">
+                        Auto-disable link access after a set time
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    @click="enableOneTime = !enableOneTime"
+                    :class="[
+                      'cursor-pointer select-none transition-all duration-300 border rounded-xl p-3.5 flex flex-col justify-between min-h-[100px]',
+                      enableOneTime
+                        ? 'bg-emerald-950/20 border-emerald-500/30 text-emerald-400 shadow-md shadow-emerald-500/5'
+                        : 'bg-neutral-950/40 border-neutral-800/60 text-neutral-400 hover:bg-neutral-900/40 hover:border-neutral-700/60',
+                    ]"
+                  >
+                    <div class="flex items-start justify-between">
+                      <Zap
+                        class="w-5 h-5"
+                        :class="enableOneTime ? 'text-emerald-400' : 'text-neutral-400'"
+                      />
+                      <div
+                        :class="[
+                          'w-4.5 h-4.5 rounded-full border flex items-center justify-center transition-colors duration-200',
+                          enableOneTime
+                            ? 'bg-emerald-500 border-emerald-400 text-neutral-950'
+                            : 'border-neutral-800 bg-neutral-950',
+                        ]"
+                      >
+                        <Check v-if="enableOneTime" class="w-3 h-3 stroke-[3]" />
+                      </div>
+                    </div>
+                    <div>
+                      <div class="text-xs font-bold text-neutral-200">Burn After Reading</div>
+                      <div class="text-[10px] text-neutral-500 leading-tight mt-0.5">
+                        Self-destruct link immediately after first click
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    @click="isABTest = !isABTest"
+                    :class="[
+                      'cursor-pointer select-none transition-all duration-300 border rounded-xl p-3.5 flex flex-col justify-between min-h-[100px]',
+                      isABTest
+                        ? 'bg-emerald-950/20 border-emerald-500/30 text-emerald-400 shadow-md shadow-emerald-500/5'
+                        : 'bg-neutral-950/40 border-neutral-800/60 text-neutral-400 hover:bg-neutral-900/40 hover:border-neutral-700/60',
+                    ]"
+                  >
+                    <div class="flex items-start justify-between">
+                      <TrendingUp
+                        class="w-5 h-5"
+                        :class="isABTest ? 'text-emerald-400' : 'text-neutral-400'"
+                      />
+                      <div
+                        :class="[
+                          'w-4.5 h-4.5 rounded-full border flex items-center justify-center transition-colors duration-200',
+                          isABTest
+                            ? 'bg-emerald-500 border-emerald-400 text-neutral-950'
+                            : 'border-neutral-800 bg-neutral-950',
+                        ]"
+                      >
+                        <Check v-if="isABTest" class="w-3 h-3 stroke-[3]" />
+                      </div>
+                    </div>
+                    <div>
+                      <div class="text-xs font-bold text-neutral-200">A/B Split Testing</div>
+                      <div class="text-[10px] text-neutral-500 leading-tight mt-0.5">
+                        Randomly distribute traffic to multiple URLs
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    @click="enableDevice = !enableDevice"
+                    :class="[
+                      'cursor-pointer select-none transition-all duration-300 border rounded-xl p-3.5 flex flex-col justify-between min-h-[100px]',
+                      enableDevice
+                        ? 'bg-emerald-950/20 border-emerald-500/30 text-emerald-400 shadow-md shadow-emerald-500/5'
+                        : 'bg-neutral-950/40 border-neutral-800/60 text-neutral-400 hover:bg-neutral-900/40 hover:border-neutral-700/60',
+                    ]"
+                  >
+                    <div class="flex items-start justify-between">
+                      <Settings
+                        class="w-5 h-5"
+                        :class="enableDevice ? 'text-emerald-400' : 'text-neutral-400'"
+                      />
+                      <div
+                        :class="[
+                          'w-4.5 h-4.5 rounded-full border flex items-center justify-center transition-colors duration-200',
+                          enableDevice
+                            ? 'bg-emerald-500 border-emerald-400 text-neutral-950'
+                            : 'border-neutral-800 bg-neutral-950',
+                        ]"
+                      >
+                        <Check v-if="enableDevice" class="w-3 h-3 stroke-[3]" />
+                      </div>
+                    </div>
+                    <div>
+                      <div class="text-xs font-bold text-neutral-200">Device Routing</div>
+                      <div class="text-[10px] text-neutral-500 leading-tight mt-0.5">
+                        Redirect based on iOS, Android or Desktop
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    @click="isGeoTargeted = !isGeoTargeted"
+                    :class="[
+                      'cursor-pointer select-none transition-all duration-300 border rounded-xl p-3.5 flex flex-col justify-between min-h-[100px] sm:col-span-2 md:col-span-3',
+                      isGeoTargeted
+                        ? 'bg-emerald-950/20 border-emerald-500/30 text-emerald-400 shadow-md shadow-emerald-500/5'
+                        : 'bg-neutral-950/40 border-neutral-800/60 text-neutral-400 hover:bg-neutral-900/40 hover:border-neutral-700/60',
+                    ]"
+                  >
+                    <div class="flex items-start justify-between">
+                      <Globe
+                        class="w-5 h-5"
+                        :class="isGeoTargeted ? 'text-emerald-400' : 'text-neutral-400'"
+                      />
+                      <div
+                        :class="[
+                          'w-4.5 h-4.5 rounded-full border flex items-center justify-center transition-colors duration-200',
+                          isGeoTargeted
+                            ? 'bg-emerald-500 border-emerald-400 text-neutral-950'
+                            : 'border-neutral-800 bg-neutral-950',
+                        ]"
+                      >
+                        <Check v-if="isGeoTargeted" class="w-3 h-3 stroke-[3]" />
+                      </div>
+                    </div>
+                    <div>
+                      <div class="text-xs font-bold text-neutral-200">Geo-Targeting (IP-based)</div>
+                      <div class="text-[10px] text-neutral-500 leading-tight mt-0.5">
+                        Target dynamic URLs based on visitor's origin country code
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="space-y-4 pt-2 border-t border-neutral-800/30">
+                <div
+                  v-if="enablePassword"
+                  class="space-y-2 p-4 bg-neutral-950/30 border border-neutral-850 rounded-xl animate-in slide-in-from-top-2 duration-200"
+                >
+                  <div
+                    class="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-2 flex items-center gap-2"
+                  >
+                    <Lock class="w-3.5 h-3.5" /> Password Protection Setup
+                  </div>
+                  <Input
+                    v-model="password"
+                    type="password"
+                    placeholder="Enter link password..."
+                    class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl"
+                  />
+                </div>
+
+                <div
+                  v-if="enableOg"
+                  class="space-y-3 p-4 bg-neutral-950/30 border border-neutral-850 rounded-xl animate-in slide-in-from-top-2 duration-200"
+                >
+                  <div
+                    class="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-2 flex items-center gap-2"
+                  >
+                    <Globe class="w-3.5 h-3.5" /> Social Preview Metadata Setup
+                  </div>
+                  <Input
+                    v-model="ogTitle"
+                    placeholder="OG Title (e.g. My Website)"
+                    class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl"
+                  />
+                  <Input
+                    v-model="ogDescription"
+                    placeholder="OG Description (e.g. Visit my short URL)"
+                    class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl"
+                  />
+                  <div class="flex items-center gap-2">
+                    <Input
+                      v-model="ogImage"
+                      placeholder="OG Image URL (https://...)"
+                      class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl flex-1 text-sm h-10"
+                    />
+                    <label
+                      class="bg-neutral-900 hover:bg-neutral-850 text-neutral-300 hover:text-emerald-400 px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer border border-neutral-800 flex items-center gap-1 shrink-0 h-10 select-none transition-colors"
+                    >
+                      <Upload class="w-3.5 h-3.5" />
+                      <span>Upload</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        class="hidden"
+                        @change="uploadOgImage($event, 'create')"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div
+                  v-if="enableExpiration"
+                  class="space-y-2 p-4 bg-neutral-950/30 border border-neutral-850 rounded-xl animate-in slide-in-from-top-2 duration-200"
+                >
+                  <div
+                    class="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-2 flex items-center gap-2"
+                  >
+                    <Calendar class="w-3.5 h-3.5" /> Link Expiration Setup
+                  </div>
+                  <Input
+                    v-model="expiresAt"
+                    type="datetime-local"
+                    class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl text-neutral-300"
+                  />
+                  <span class="text-xs text-neutral-500 block"
+                    >Choose the date and time when this link becomes invalid.</span
+                  >
+                </div>
+
+                <div
+                  v-if="enableExpiration || enableOneTime"
+                  class="space-y-2 p-4 bg-neutral-950/30 border border-neutral-850 rounded-xl animate-in slide-in-from-top-2 duration-200"
+                >
+                  <div class="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-2">
+                    Fallback URL (Optional)
+                  </div>
+                  <Input
+                    v-model="fallbackUrl"
+                    placeholder="https://example.com/fallback-page"
+                    class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl"
+                  />
+                  <span class="text-xs text-neutral-500 block"
+                    >Where to redirect visitors after this link expires or is burned.</span
+                  >
+                </div>
+
+                <div
+                  v-if="isABTest"
+                  class="space-y-3 p-4 bg-neutral-950/30 border border-neutral-850 rounded-xl animate-in slide-in-from-top-2 duration-200"
+                >
+                  <div
+                    class="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-2 flex items-center gap-2"
+                  >
+                    <TrendingUp class="w-3.5 h-3.5" /> Split Destinations Setup
+                  </div>
+                  <div
+                    v-for="(dest, index) in abDestinations"
+                    :key="index"
+                    class="flex gap-2 items-center"
+                  >
+                    <Input
+                      v-model="dest.url"
+                      placeholder="Destination URL (https://...)"
+                      class="flex-1 bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl text-sm"
+                    />
+                    <Input
+                      type="number"
+                      v-model="dest.weight"
+                      placeholder="Weight"
+                      class="w-20 bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl text-center text-sm"
+                    />
+                    <Button
+                      v-if="abDestinations.length > 2"
+                      variant="ghost"
+                      size="icon"
+                      class="text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 shrink-0"
+                      @click="removeABDestination(index)"
+                    >
+                      <Trash2 class="w-4 h-4" />
+                    </Button>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="w-full border-neutral-800 text-neutral-300 hover:text-emerald-400 hover:border-emerald-500/20"
+                    @click="addABDestination"
+                  >
+                    + Add Destination
+                  </Button>
+                </div>
+
+                <div
+                  v-if="enableDevice"
+                  class="space-y-3 p-4 bg-neutral-950/30 border border-neutral-850 rounded-xl animate-in slide-in-from-top-2 duration-200"
+                >
+                  <div
+                    class="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-2 flex items-center gap-2"
+                  >
+                    <Settings class="w-3.5 h-3.5" /> Device Redirection Setup
+                  </div>
+                  <div class="space-y-1">
+                    <label class="text-[11px] font-semibold text-neutral-400"
+                      >iOS Destination</label
+                    >
+                    <Input
+                      v-model="iosUrl"
+                      placeholder="Redirect iOS users to... (https://...)"
+                      class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl text-sm"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label class="text-[11px] font-semibold text-neutral-400"
+                      >Android Destination</label
+                    >
+                    <Input
+                      v-model="androidUrl"
+                      placeholder="Redirect Android users to... (https://...)"
+                      class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl text-sm"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label class="text-[11px] font-semibold text-neutral-400"
+                      >Desktop Destination</label
+                    >
+                    <Input
+                      v-model="desktopUrl"
+                      placeholder="Redirect Desktop users to... (https://...)"
+                      class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div
+                  v-if="isGeoTargeted"
+                  class="space-y-3 p-4 bg-neutral-950/30 border border-neutral-850 rounded-xl animate-in slide-in-from-top-2 duration-200"
+                >
+                  <div
+                    class="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-2 flex items-center gap-2"
+                  >
+                    <Globe class="w-3.5 h-3.5" /> Geo-Targeting Rules Setup
+                  </div>
+                  <div
+                    v-for="(rule, index) in geoRules"
+                    :key="index"
+                    class="flex gap-2 items-center"
+                  >
+                    <Input
+                      v-model="rule.country_code"
+                      placeholder="Country Code (e.g. US, TW, JP)"
+                      class="w-32 bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl text-center text-sm font-semibold"
+                      maxlength="2"
+                    />
+                    <Input
+                      v-model="rule.url"
+                      placeholder="Redirection URL (https://...)"
+                      class="flex-1 bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl text-sm"
+                    />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class="text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 shrink-0"
+                      @click="removeGeoRule(index)"
+                    >
+                      <Trash2 class="w-4 h-4" />
+                    </Button>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="w-full border-neutral-800 text-neutral-300 hover:text-emerald-400 hover:border-emerald-500/20"
+                    @click="addGeoRule"
+                  >
+                    + Add Geo Rule
+                  </Button>
+                </div>
+              </div>
+
+              <Button
+                @click="handleCreateLink"
+                :disabled="isCreating || !originalUrl"
+                class="w-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-neutral-950 font-bold rounded-xl py-6 transition-all duration-300 shadow-lg shadow-emerald-500/10 hover:shadow-emerald-500/20"
+              >
+                {{ isCreating ? 'Creating...' : 'Shorten URL' }}
+              </Button>
+
+              <p v-if="createError" class="text-rose-400 text-sm text-center">
+                {{ createError }}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+
+        <div class="space-y-6">
+          <Card
+            class="bg-neutral-900/40 border-neutral-800/80 backdrop-blur-xl rounded-2xl shadow-xl overflow-hidden"
+          >
+            <CardHeader class="border-b border-neutral-800/40">
+              <CardTitle class="text-lg font-bold text-neutral-100 flex items-center gap-2">
+                <Link2 class="w-5 h-5 text-emerald-400" />
+                Your Shortened Links
+              </CardTitle>
+              <CardDescription class="text-neutral-400">
+                Manage, edit metadata, and view link performance.
+              </CardDescription>
+            </CardHeader>
+            <CardContent class="p-5">
+              <div
+                v-if="links.length === 0"
+                class="flex flex-col items-center justify-center py-16 text-neutral-500"
+              >
+                <Link2 class="w-10 h-10 mb-3 text-neutral-700" />
+                <p class="text-sm font-medium">No short links created yet</p>
+                <p class="text-xs text-neutral-600 mt-1">Create one above to get started!</p>
+              </div>
+
+              <div v-else class="grid gap-4 grid-cols-1 md:grid-cols-2 xl:grid-cols-3">
+                <div
+                  v-for="link in paginatedLinks"
+                  :key="link.id"
+                  class="group relative bg-neutral-950/60 border border-neutral-800/60 rounded-xl p-5 transition-all duration-300 hover:border-emerald-500/30 hover:shadow-lg hover:shadow-emerald-500/5 hover:bg-neutral-950/80 flex flex-col justify-between"
+                >
+                  <div>
+                    <div class="flex items-center justify-between mb-2.5">
+                      <a
+                        :href="getFullShortLink(link)"
+                        target="_blank"
+                        class="text-emerald-400 hover:text-emerald-300 font-bold text-sm tracking-tight truncate transition-colors max-w-[85%] flex items-center gap-1.5"
+                      >
+                        <Link2 class="w-3.5 h-3.5 shrink-0 opacity-60" />
+                        /{{ authStore.user?.route_id ? `@${authStore.user.route_id}` : 'r' }}/{{
+                          link.hash
+                        }}
+                        <ExternalLink
+                          class="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-60 transition-opacity"
+                        />
+                      </a>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger as-child>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            class="h-7 w-7 hover:bg-neutral-800 text-neutral-500 hover:text-neutral-200 rounded-lg shrink-0"
+                          >
+                            <MoreVertical class="w-4 h-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent
+                          align="end"
+                          class="bg-neutral-900 border-neutral-800 text-neutral-300 rounded-xl"
+                        >
+                          <DropdownMenuItem
+                            class="hover:bg-neutral-800 cursor-pointer"
+                            @click="openEditModal(link)"
+                          >
+                            <Edit2 class="w-4 h-4 mr-2 text-emerald-400" /> Edit Settings
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            class="hover:bg-neutral-800 text-rose-400 focus:text-rose-400 cursor-pointer"
+                            @click="handleDeleteLink(link.id)"
+                          >
+                            <Trash2 class="w-4 h-4 mr-2" /> Delete Link
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+
+                    <div
+                      class="text-xs text-neutral-500 truncate mb-3 pl-0.5"
+                      :title="link.original_url"
+                    >
+                      → {{ link.original_url }}
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-1.5 mb-3">
+                      <span
+                        v-if="link.is_one_time && link.is_active"
+                        class="bg-rose-500/10 text-rose-400 border border-rose-500/20 px-2 py-0.5 rounded-full text-[10px] font-semibold flex items-center gap-1"
+                      >
+                        <Zap class="w-2.5 h-2.5" /> One-Time
+                      </span>
+                      <span
+                        v-if="link.is_one_time && !link.is_active"
+                        class="bg-zinc-800 text-zinc-500 border border-zinc-700/40 px-2 py-0.5 rounded-full text-[10px] font-semibold flex items-center gap-1"
+                      >
+                        <Zap class="w-2.5 h-2.5" /> Burned
+                      </span>
+                      <span
+                        v-if="link.has_password"
+                        class="bg-amber-500/10 text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded-full text-[10px] font-semibold flex items-center gap-1"
+                      >
+                        <Lock class="w-2.5 h-2.5" /> Locked
+                      </span>
+                      <span
+                        v-else
+                        class="bg-neutral-850 text-neutral-500 border border-neutral-800/40 px-2 py-0.5 rounded-full text-[10px] font-medium flex items-center gap-1"
+                      >
+                        <Unlock class="w-2.5 h-2.5" /> Public
+                      </span>
+                      <span
+                        v-if="link.og_title"
+                        class="bg-sky-500/10 text-sky-400 border border-sky-500/20 px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                      >
+                        OG
+                      </span>
+                      <span
+                        v-if="link.is_ab_test"
+                        class="bg-teal-500/10 text-teal-400 border border-teal-500/20 px-2 py-0.5 rounded-full text-[10px] font-semibold flex items-center gap-1"
+                      >
+                        <TrendingUp class="w-2.5 h-2.5" /> A/B
+                      </span>
+                      <span
+                        v-if="link.ios_url || link.android_url || link.desktop_url"
+                        class="bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 px-2 py-0.5 rounded-full text-[10px] font-semibold flex items-center gap-1"
+                      >
+                        <Smartphone class="w-2.5 h-2.5" /> Device
+                      </span>
+                      <span
+                        v-if="link.is_geo_targeted"
+                        class="bg-violet-500/10 text-violet-400 border border-violet-500/20 px-2 py-0.5 rounded-full text-[10px] font-semibold flex items-center gap-1"
+                      >
+                        <Globe class="w-2.5 h-2.5" /> Geo
+                      </span>
+                    </div>
+
+                    <div class="flex items-center gap-2 text-[10px] text-neutral-600 pl-0.5">
+                      <Calendar class="w-3 h-3" />
+                      <span>{{ new Date(link.created_at).toLocaleDateString() }}</span>
+                      <span
+                        v-if="link.expires_at"
+                        class="font-medium"
+                        :class="
+                          new Date(link.expires_at) < new Date()
+                            ? 'text-rose-400'
+                            : 'text-neutral-500'
+                        "
+                      >
+                        ·
+                        {{
+                          new Date(link.expires_at) < new Date()
+                            ? 'Expired'
+                            : `Exp ${new Date(link.expires_at).toLocaleDateString()}`
+                        }}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div
+                    class="flex items-center justify-between mt-4 pt-3 border-t border-neutral-800/40"
+                  >
+                    <div class="flex items-center gap-1">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        class="h-8 w-8 hover:bg-neutral-800 text-neutral-500 hover:text-emerald-400 rounded-lg"
+                        @click="copyToClipboard(link)"
+                        title="Copy link"
+                      >
+                        <Check
+                          v-if="copiedLinkId === link.id"
+                          class="w-3.5 h-3.5 text-emerald-400"
+                        />
+                        <Copy v-else class="w-3.5 h-3.5" />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        class="h-8 w-8 hover:bg-neutral-800 text-neutral-500 hover:text-emerald-400 rounded-lg"
+                        @click="openQrModal(link)"
+                        title="QR Code"
+                      >
+                        <QrCode class="w-3.5 h-3.5" />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        class="h-8 w-8 hover:bg-neutral-800 text-neutral-500 hover:text-emerald-400 rounded-lg"
+                        @click="openAnalytics(link)"
+                        title="Analytics"
+                      >
+                        <BarChart3 class="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      class="h-7 text-xs text-neutral-500 hover:text-emerald-400 hover:bg-neutral-800 rounded-lg px-2.5 gap-1"
+                      @click="openEditModal(link)"
+                    >
+                      <Edit2 class="w-3 h-3" /> Edit
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                v-if="links.length > 0"
+                class="flex items-center justify-between border-t border-neutral-800/30 pt-5 mt-5"
+              >
+                <div class="text-xs text-neutral-500">
+                  Showing {{ Math.min((currentPage - 1) * pageSize + 1, links.length) }}–{{
+                    Math.min(currentPage * pageSize, links.length)
+                  }}
+                  of {{ links.length }} links
+                </div>
+                <div class="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="border-neutral-850 bg-neutral-900 text-neutral-300 hover:bg-neutral-800 hover:text-white rounded-lg text-xs gap-1"
+                    :disabled="currentPage === 1"
+                    @click="currentPage--"
+                  >
+                    <ChevronLeft class="w-3.5 h-3.5" /> Prev
+                  </Button>
+                  <span class="text-xs text-neutral-500 px-2 tabular-nums"
+                    >{{ currentPage }} / {{ totalPages || 1 }}</span
+                  >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="border-neutral-850 bg-neutral-900 text-neutral-300 hover:bg-neutral-800 hover:text-white rounded-lg text-xs gap-1"
+                    :disabled="currentPage === totalPages || totalPages === 0"
+                    @click="currentPage++"
+                  >
+                    Next <ChevronRight class="w-3.5 h-3.5" />
+                  </Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </main>
+
+    <Dialog v-model:open="showProfileDialog">
+      <DialogContent
+        class="bg-neutral-900 border-neutral-800 text-neutral-100 rounded-2xl max-w-md"
+      >
+        <DialogHeader>
+          <DialogTitle class="text-xl font-bold">Custom Branded Link Space</DialogTitle>
+          <DialogDescription class="text-neutral-400">
+            Set your unique route identifier. Your short links will begin with
+            <code>/@your_id/</code>.
+          </DialogDescription>
+        </DialogHeader>
+        <div class="space-y-4 py-4">
+          <div class="space-y-2">
+            <label class="text-xs font-semibold text-neutral-400 uppercase tracking-wider"
+              >Your Route ID</label
+            >
+            <Input
+              v-model="routeIDInput"
+              placeholder="@john_doe"
+              class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl"
+            />
+            <span class="text-xs text-neutral-500 block"
+              >Only lowercase letters, numbers, underscores, and hyphens. Max 30 chars.</span
+            >
+          </div>
+
+          <div
+            v-if="routeIDError"
+            class="text-rose-400 text-sm bg-rose-950/20 border border-rose-500/20 p-3 rounded-xl"
+          >
+            {{ routeIDError }}
+          </div>
+
+          <div
+            v-if="routeIDSuccess"
+            class="text-emerald-400 text-sm bg-emerald-950/20 border border-emerald-500/20 p-3 rounded-xl"
+          >
+            Branded Route ID updated successfully!
+          </div>
+        </div>
+        <DialogFooter>
+          <Button
+            variant="ghost"
+            class="hover:bg-neutral-800 rounded-xl text-neutral-400"
+            @click="showProfileDialog = false"
+            >Cancel</Button
+          >
+          <Button
+            @click="handleUpdateRouteID"
+            :disabled="isUpdatingRouteID || !routeIDInput"
+            class="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-neutral-950 font-bold rounded-xl px-6 transition-all duration-300"
+          >
+            {{ isUpdatingRouteID ? 'Saving...' : 'Save Changes' }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog v-model:open="showEditDialog">
+      <DialogContent
+        class="bg-neutral-900 border-neutral-800 text-neutral-100 rounded-2xl max-w-lg"
+      >
+        <DialogHeader>
+          <DialogTitle class="text-xl font-bold">Edit Link Settings</DialogTitle>
+          <DialogDescription class="text-neutral-400">
+            Modify password protection and social preview Open Graph tags.
+          </DialogDescription>
+        </DialogHeader>
+        <div class="space-y-4 py-4 max-h-[60vh] overflow-y-auto pr-1">
+          <div class="space-y-2 border-b border-neutral-800/50 pb-4">
+            <span class="text-sm font-semibold text-neutral-200 block mb-2">Password Security</span>
+            <div class="flex items-center gap-6 mb-2">
+              <label class="flex items-center gap-2 text-sm text-neutral-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  v-model="editClearPassword"
+                  class="accent-emerald-500 h-4 w-4"
+                />
+                Clear Password / Make Public
+              </label>
+            </div>
+            <Input
+              v-if="!editClearPassword"
+              v-model="editPassword"
+              type="password"
+              placeholder="Enter new password to change..."
+              class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl"
+            />
+          </div>
+
+          <div class="space-y-2 border-b border-neutral-800/50 pb-4">
+            <span class="text-sm font-semibold text-neutral-200 block mb-2">Link Expiration</span>
+            <div class="flex items-center gap-6 mb-2">
+              <label class="flex items-center gap-2 text-sm text-neutral-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  v-model="editClearExpiration"
+                  class="accent-emerald-500 h-4 w-4"
+                />
+                Clear Expiration / Make Permanent
+              </label>
+            </div>
+            <Input
+              v-if="!editClearExpiration"
+              v-model="editExpiresAt"
+              type="datetime-local"
+              class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl text-neutral-300"
+            />
+          </div>
+
+          <div class="space-y-2 border-b border-neutral-800/50 pb-4">
+            <span class="text-sm font-semibold text-neutral-200 block mb-2">One-Time Link</span>
+            <label class="flex items-center gap-2 text-sm text-neutral-300 cursor-pointer">
+              <input type="checkbox" v-model="editIsOneTime" class="accent-emerald-500 h-4 w-4" />
+              Burn After Reading (One-Time Link)
+            </label>
+          </div>
+
+          <div class="space-y-2 border-b border-neutral-800/50 pb-4">
+            <span class="text-sm font-semibold text-neutral-200 block mb-2"
+              >Fallback URL (Optional)</span
+            >
+            <Input
+              v-model="editFallbackUrl"
+              placeholder="https://example.com/fallback-page"
+              class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl"
+            />
+            <span class="text-xs text-neutral-500 block"
+              >Where to redirect visitors after this link expires or is burned.</span
+            >
+          </div>
+
+          <div class="space-y-3 pt-2">
+            <span class="text-sm font-semibold text-neutral-200 block mb-1"
+              >Open Graph Social Previews</span
+            >
+            <Input
+              v-model="editOgTitle"
+              placeholder="OG Title (e.g. My Website)"
+              class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl"
+            />
+            <Input
+              v-model="editOgDescription"
+              placeholder="OG Description (e.g. Visit my short URL)"
+              class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl"
+            />
+            <div class="flex items-center gap-2">
+              <Input
+                v-model="editOgImage"
+                placeholder="OG Image URL (https://...)"
+                class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl flex-1 text-sm h-10"
+              />
+              <label
+                class="bg-neutral-900 hover:bg-neutral-855 text-neutral-300 hover:text-emerald-400 px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer border border-neutral-800 flex items-center gap-1 shrink-0 h-10 select-none transition-colors"
+              >
+                <Upload class="w-3.5 h-3.5" />
+                <span>Upload</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  class="hidden"
+                  @change="uploadOgImage($event, 'edit')"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div class="space-y-3 border-t border-neutral-800/50 pt-4">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-neutral-200 flex items-center gap-2">
+                <TrendingUp class="w-4 h-4 text-emerald-400" /> A/B Split Testing
+              </span>
+              <input
+                type="checkbox"
+                v-model="editIsABTest"
+                class="accent-emerald-500 h-4 w-4 rounded border-neutral-800 bg-neutral-950"
+              />
+            </div>
+            <div
+              v-if="editIsABTest"
+              class="space-y-3 p-3 bg-neutral-950/20 border border-neutral-800/40 rounded-xl animate-in slide-in-from-top-2 duration-200"
+            >
+              <span class="text-xs text-neutral-500 font-semibold uppercase tracking-wider block"
+                >Split Destinations</span
+              >
+              <div
+                v-for="(dest, index) in editABDestinations"
+                :key="index"
+                class="flex gap-2 items-center"
+              >
+                <Input
+                  v-model="dest.url"
+                  placeholder="Destination URL (https://...)"
+                  class="flex-1 bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl text-sm"
+                />
+                <Input
+                  type="number"
+                  v-model="dest.weight"
+                  placeholder="Weight"
+                  class="w-20 bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl text-center text-sm"
+                />
+                <Button
+                  v-if="editABDestinations.length > 2"
+                  variant="ghost"
+                  size="icon"
+                  class="text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 shrink-0"
+                  @click="removeEditABDestination(index)"
+                >
+                  <Trash2 class="w-4 h-4" />
+                </Button>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                class="w-full border-neutral-800 text-neutral-300 hover:text-emerald-400 hover:border-emerald-500/20"
+                @click="addEditABDestination"
+              >
+                + Add Destination
+              </Button>
+            </div>
+          </div>
+
+          <div class="space-y-3 border-t border-neutral-800/50 pt-4">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-neutral-200 flex items-center gap-2">
+                <Settings class="w-4 h-4 text-emerald-400" /> Device Routing
+              </span>
+              <input
+                type="checkbox"
+                v-model="editEnableDevice"
+                class="accent-emerald-500 h-4 w-4 rounded border-neutral-800 bg-neutral-950"
+              />
+            </div>
+            <div
+              v-if="editEnableDevice"
+              class="space-y-3 p-3 bg-neutral-950/20 border border-neutral-800/40 rounded-xl animate-in slide-in-from-top-2 duration-200"
+            >
+              <div class="space-y-1">
+                <label class="text-xs font-semibold text-neutral-400">iOS Destination</label>
+                <Input
+                  v-model="editIosUrl"
+                  placeholder="Redirect iOS users to... (https://...)"
+                  class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl text-sm"
+                />
+              </div>
+              <div class="space-y-1">
+                <label class="text-xs font-semibold text-neutral-400">Android Destination</label>
+                <Input
+                  v-model="editAndroidUrl"
+                  placeholder="Redirect Android users to... (https://...)"
+                  class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl text-sm"
+                />
+              </div>
+              <div class="space-y-1">
+                <label class="text-xs font-semibold text-neutral-400">Desktop Destination</label>
+                <Input
+                  v-model="editDesktopUrl"
+                  placeholder="Redirect Desktop users to... (https://...)"
+                  class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl text-sm"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-3 border-t border-neutral-800/50 pt-4 pb-2">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-neutral-200 flex items-center gap-2">
+                <Globe class="w-4 h-4 text-emerald-400" /> Geo-Targeting (IP-based)
+              </span>
+              <input
+                type="checkbox"
+                v-model="editIsGeoTargeted"
+                class="accent-emerald-500 h-4 w-4 rounded border-neutral-800 bg-neutral-950"
+              />
+            </div>
+            <div
+              v-if="editIsGeoTargeted"
+              class="space-y-3 p-3 bg-neutral-950/20 border border-neutral-800/40 rounded-xl animate-in slide-in-from-top-2 duration-200"
+            >
+              <span class="text-xs text-neutral-500 font-semibold uppercase tracking-wider block"
+                >Targeting Rules</span
+              >
+              <div
+                v-for="(rule, index) in editGeoRules"
+                :key="index"
+                class="flex gap-2 items-center"
+              >
+                <Input
+                  v-model="rule.country_code"
+                  placeholder="Country Code (e.g. US, TW, JP)"
+                  class="w-32 bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl text-center text-sm font-semibold"
+                  maxlength="2"
+                />
+                <Input
+                  v-model="rule.url"
+                  placeholder="Redirection URL (https://...)"
+                  class="flex-1 bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl text-sm"
+                />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 shrink-0"
+                  @click="removeEditGeoRule(index)"
+                >
+                  <Trash2 class="w-4 h-4" />
+                </Button>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                class="w-full border-neutral-800 text-neutral-300 hover:text-emerald-400 hover:border-emerald-500/20"
+                @click="addEditGeoRule"
+              >
+                + Add Geo Rule
+              </Button>
+            </div>
+          </div>
+
+          <div
+            v-if="editError"
+            class="text-rose-400 text-sm bg-rose-950/20 border border-rose-500/20 p-3 rounded-xl"
+          >
+            {{ editError }}
+          </div>
+        </div>
+        <DialogFooter>
+          <Button
+            variant="ghost"
+            class="hover:bg-neutral-800 rounded-xl text-neutral-400"
+            @click="showEditDialog = false"
+            >Cancel</Button
+          >
+          <Button
+            @click="handleUpdateLink"
+            :disabled="isEditing"
+            class="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-neutral-950 font-bold rounded-xl px-6 transition-all duration-300"
+          >
+            {{ isEditing ? 'Saving...' : 'Update Settings' }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog v-model:open="showAnalyticsDialog">
+      <DialogContent
+        class="bg-neutral-900 border-neutral-800 text-neutral-100 rounded-2xl max-w-5xl w-11/12 h-[90vh] flex flex-col p-6"
+      >
+        <DialogHeader class="shrink-0">
+          <DialogTitle class="text-xl font-bold flex items-center gap-2">
+            <BarChart3 class="w-5 h-5 text-emerald-400" />
+            Link Performance Analytics
+          </DialogTitle>
+          <DialogDescription class="text-neutral-400 truncate">
+            Analyzing:
+            <code class="text-emerald-300 font-semibold">{{
+              analyticsLink ? getFullShortLink(analyticsLink) : ''
+            }}</code>
+          </DialogDescription>
+        </DialogHeader>
+
+        <div class="flex-1 overflow-y-auto py-6 space-y-8 min-h-0">
+          <div
+            v-if="isLoadingAnalytics"
+            class="h-64 flex flex-col gap-3 items-center justify-center text-neutral-400"
+          >
+            <div
+              class="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin"
+            ></div>
+            <span>Aggregating redirection logs...</span>
+          </div>
+
+          <div v-else-if="analyticsData" class="space-y-8">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div
+                class="bg-neutral-950/60 border border-neutral-800/80 p-6 rounded-2xl flex items-center justify-between"
+              >
+                <div>
+                  <span
+                    class="text-xs font-semibold text-neutral-400 uppercase tracking-wider block"
+                    >Total Redirect Clicks</span
+                  >
+                  <span class="text-4xl font-extrabold text-emerald-400 tracking-tight mt-1 block">
+                    {{ analyticsData.total_clicks }}
+                  </span>
+                </div>
+                <div class="bg-emerald-500/10 p-3 rounded-xl text-emerald-400">
+                  <TrendingUp class="w-6 h-6" />
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-neutral-950/40 border border-neutral-800/80 p-6 rounded-2xl">
+              <h4 class="text-sm font-bold text-neutral-300 mb-4 flex items-center gap-2">
+                <ChevronRight class="w-4 h-4 text-emerald-400" /> Clicks Over Time (Last 7 Days)
+              </h4>
+              <div class="h-64">
+                <Line v-if="lineChartData" :data="lineChartData" :options="chartOptions" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div
+                class="bg-neutral-950/40 border border-neutral-800/80 p-6 rounded-2xl flex flex-col h-80"
+              >
+                <h4 class="text-xs font-bold text-neutral-400 uppercase tracking-wider mb-4">
+                  Top Referral Sources
+                </h4>
+                <div class="flex-1 min-h-0 relative flex items-center justify-center">
+                  <Pie
+                    v-if="getPieChartData(analyticsData.referrers)"
+                    :data="getPieChartData(analyticsData.referrers)!"
+                    :options="pieOptions"
+                  />
+                  <span v-else class="text-xs text-neutral-500">No referrer logs recorded</span>
+                </div>
+              </div>
+
+              <div
+                class="bg-neutral-950/40 border border-neutral-800/80 p-6 rounded-2xl flex flex-col h-80"
+              >
+                <h4 class="text-xs font-bold text-neutral-400 uppercase tracking-wider mb-4">
+                  Browser Distribution
+                </h4>
+                <div class="flex-1 min-h-0 relative flex items-center justify-center">
+                  <Pie
+                    v-if="getPieChartData(analyticsData.browsers)"
+                    :data="getPieChartData(analyticsData.browsers)!"
+                    :options="pieOptions"
+                  />
+                  <span v-else class="text-xs text-neutral-500">No browser logs recorded</span>
+                </div>
+              </div>
+
+              <div
+                class="bg-neutral-950/40 border border-neutral-800/80 p-6 rounded-2xl flex flex-col h-80"
+              >
+                <h4 class="text-xs font-bold text-neutral-400 uppercase tracking-wider mb-4">
+                  OS Distribution
+                </h4>
+                <div class="flex-1 min-h-0 relative flex items-center justify-center">
+                  <Pie
+                    v-if="getPieChartData(analyticsData.oss)"
+                    :data="getPieChartData(analyticsData.oss)!"
+                    :options="pieOptions"
+                  />
+                  <span v-else class="text-xs text-neutral-500">No OS logs recorded</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <DialogFooter class="shrink-0 pt-4 border-t border-neutral-800/40">
+          <Button
+            class="bg-neutral-800 hover:bg-neutral-750 text-neutral-200 rounded-xl px-6"
+            @click="showAnalyticsDialog = false"
+          >
+            Close Panel
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog v-model:open="showQrDialog">
+      <DialogContent
+        class="bg-neutral-900 border border-neutral-800 text-neutral-100 max-w-md rounded-3xl p-6 shadow-2xl"
+      >
+        <DialogHeader class="text-center space-y-2">
+          <DialogTitle class="text-xl font-bold flex items-center justify-center gap-2">
+            <QrCode class="w-5 h-5 text-emerald-400" />
+            QR Code Generator
+          </DialogTitle>
+          <DialogDescription class="text-neutral-400 text-sm">
+            Scan or download a high-quality QR code for this short link.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div class="flex flex-col items-center justify-center py-6 space-y-6">
+          <div
+            class="bg-white p-4 rounded-2xl shadow-xl flex items-center justify-center border border-neutral-800/40"
+          >
+            <canvas ref="qrCanvas" class="w-48 h-48"></canvas>
+          </div>
+
+          <div v-if="qrLink" class="text-center space-y-1">
+            <span class="text-xs text-neutral-500 font-semibold uppercase tracking-wider block"
+              >Short Link</span
+            >
+            <span class="text-emerald-400 font-semibold select-all break-all text-sm">
+              {{ api.baseUrl }}/r/{{ qrLink.hash }}
+            </span>
+          </div>
+
+          <div class="w-full grid grid-cols-2 gap-4 pt-2 border-t border-neutral-800/50">
+            <div class="space-y-1">
+              <label class="text-xs font-bold text-neutral-400 uppercase tracking-wider block"
+                >Foreground</label
+              >
+              <div class="flex items-center gap-2">
+                <input
+                  type="color"
+                  v-model="qrFgColor"
+                  class="bg-transparent border border-neutral-800 rounded-lg cursor-pointer h-8 w-8"
+                />
+                <span class="text-xs font-mono text-neutral-300">{{ qrFgColor }}</span>
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <label class="text-xs font-bold text-neutral-400 uppercase tracking-wider block"
+                >Background</label
+              >
+              <div class="flex items-center gap-2">
+                <input
+                  type="color"
+                  v-model="qrBgColor"
+                  class="bg-transparent border border-neutral-800 rounded-lg cursor-pointer h-8 w-8"
+                />
+                <span class="text-xs font-mono text-neutral-300">{{ qrBgColor }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <DialogFooter class="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-neutral-800/50">
+          <Button
+            variant="ghost"
+            class="hover:bg-neutral-850 text-neutral-400 hover:text-neutral-200 rounded-xl"
+            @click="showQrDialog = false"
+          >
+            Close
+          </Button>
+          <Button
+            class="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-neutral-950 font-bold rounded-xl"
+            @click="downloadQrCode"
+          >
+            Download PNG
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </div>
+</template>
