@@ -30,6 +30,7 @@ export async function apiRequest(path: string, options: FetchOptions = {}) {
     ...options,
     headers,
     body,
+    credentials: 'include',
   })
 
   if (response.status === 401) {

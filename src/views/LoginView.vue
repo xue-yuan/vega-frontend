@@ -142,29 +142,33 @@ const copyToClipboard = () => {
 
         <div
           v-if="generatedLink"
-          class="bg-emerald-950/20 border border-emerald-500/20 p-4 rounded-xl flex items-center justify-between gap-4 animate-in fade-in slide-in-from-bottom-2 duration-300"
+          class="space-y-2 animate-in fade-in slide-in-from-bottom-2 duration-300"
         >
-          <div class="truncate">
-            <span class="text-xs text-emerald-400 block font-medium mb-0.5"
-              >Your Shortened Link (7+ chars)</span
-            >
-            <a
-              :href="`${api.baseUrl}/r/${generatedLink.hash}`"
-              target="_blank"
-              class="text-emerald-300 font-semibold hover:underline truncate"
-            >
-              {{ api.baseUrl }}/r/{{ generatedLink.hash }}
-            </a>
-          </div>
-          <Button
-            size="icon"
-            variant="ghost"
-            class="shrink-0 hover:bg-emerald-500/10 text-emerald-400"
-            @click="copyToClipboard"
+          <div
+            class="bg-emerald-950/20 border border-emerald-500/20 p-4 rounded-xl flex items-center justify-between gap-4"
           >
-            <Check v-if="copied" class="w-4 h-4 text-emerald-400" />
-            <Copy v-else class="w-4 h-4" />
-          </Button>
+            <div class="truncate">
+              <span class="text-xs text-emerald-400 block font-medium mb-0.5"
+                >Your Shortened Link</span
+              >
+              <a
+                :href="`${api.baseUrl}/r/${generatedLink.hash}`"
+                target="_blank"
+                class="text-emerald-300 font-semibold hover:underline truncate"
+              >
+                {{ api.baseUrl }}/r/{{ generatedLink.hash }}
+              </a>
+            </div>
+            <Button
+              size="icon"
+              variant="ghost"
+              class="shrink-0 hover:bg-emerald-500/10 text-emerald-400"
+              @click="copyToClipboard"
+            >
+              <Check v-if="copied" class="w-4 h-4 text-emerald-400" />
+              <Copy v-else class="w-4 h-4" />
+            </Button>
+          </div>
         </div>
 
         <p v-if="errorMsg && !generatedLink" class="text-rose-400 text-sm">

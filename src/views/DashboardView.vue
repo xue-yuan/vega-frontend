@@ -152,6 +152,7 @@ const analyticsData = ref<any>(null)
 const isLoadingAnalytics = ref(false)
 const copiedLinkId = ref<number | null>(null)
 const showProfileDialog = ref(false)
+const showRouteIDConfirm = ref(false)
 
 const fetchLinks = async () => {
   try {
@@ -167,7 +168,7 @@ const fetchLinks = async () => {
 
 onMounted(() => {
   if (authStore.user?.route_id) {
-    routeIDInput.value = '@' + authStore.user.route_id
+    routeIDInput.value = authStore.user.route_id
   }
   fetchLinks()
 })
@@ -179,14 +180,25 @@ const handleLogout = () => {
 
 const handleUpdateRouteID = async () => {
   if (!routeIDInput.value) return
+
+  if (authStore.user?.route_id) {
+    showRouteIDConfirm.value = true
+    return
+  }
+
+  await doUpdateRouteID()
+}
+
+const doUpdateRouteID = async () => {
   try {
     isUpdatingRouteID.value = true
     routeIDError.value = ''
     routeIDSuccess.value = false
     const res = await api.put('/auth/profile', { route_id: routeIDInput.value })
     authStore.updateRouteID(res.route_id)
-    routeIDInput.value = '@' + res.route_id
+    routeIDInput.value = res.route_id
     routeIDSuccess.value = true
+    showRouteIDConfirm.value = false
     setTimeout(() => {
       routeIDSuccess.value = false
     }, 3000)
@@ -1438,11 +1450,17 @@ const pieOptions = {
             <label class="text-xs font-semibold text-neutral-400 uppercase tracking-wider"
               >Your Route ID</label
             >
-            <Input
-              v-model="routeIDInput"
-              placeholder="@john_doe"
-              class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-xl"
-            />
+            <div class="flex items-center">
+              <span
+                class="bg-neutral-850 px-3 py-2 text-sm border border-r-0 border-neutral-800 rounded-l-xl text-neutral-400 font-semibold font-mono select-none h-10 flex items-center"
+                >@</span
+              >
+              <Input
+                v-model="routeIDInput"
+                placeholder="john_doe"
+                class="bg-neutral-950 border-neutral-800 focus-visible:ring-emerald-500/50 rounded-l-none rounded-r-xl flex-1"
+              />
+            </div>
             <span class="text-xs text-neutral-500 block"
               >Only lowercase letters, numbers, underscores, and hyphens. Max 30 chars.</span
             >
@@ -1475,6 +1493,85 @@ const pieOptions = {
             class="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-neutral-950 font-bold rounded-xl px-6 transition-all duration-300"
           >
             {{ isUpdatingRouteID ? 'Saving...' : 'Save Changes' }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog v-model:open="showRouteIDConfirm">
+      <DialogContent
+        class="bg-neutral-900 border-neutral-800 text-neutral-100 rounded-2xl max-w-md"
+      >
+        <DialogHeader>
+          <div class="flex items-start gap-3">
+            <span class="text-amber-400 shrink-0 mt-0.5">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke-width="2"
+                stroke="currentColor"
+                class="w-5 h-5"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z"
+                />
+              </svg>
+            </span>
+            <div>
+              <DialogTitle class="text-xl font-bold leading-snug">
+                Are you sure you want to change your Route ID?
+              </DialogTitle>
+              <DialogDescription class="text-neutral-400 mt-1">
+                This is a destructive action. Please read carefully.
+              </DialogDescription>
+            </div>
+          </div>
+        </DialogHeader>
+
+        <div class="space-y-3 py-2">
+          <div class="bg-amber-950/20 border border-amber-500/20 rounded-xl p-4 space-y-2">
+            <p class="text-amber-300 text-sm font-semibold">⚠ What will happen:</p>
+            <ul class="text-neutral-300 text-sm space-y-1.5 list-disc list-inside">
+              <li>
+                All existing links under
+                <code class="text-amber-400">/@{{ authStore.user?.route_id }}/</code> will become
+                <strong>unreachable immediately</strong>
+              </li>
+              <li>Anyone who saved or shared those links will get a 404 error</li>
+              <li>
+                Another user could claim
+                <code class="text-amber-400">@{{ authStore.user?.route_id }}</code> after you leave
+                it
+              </li>
+              <li>
+                Your links themselves are <strong>not deleted</strong> — they will be accessible
+                under your new Route ID
+              </li>
+            </ul>
+          </div>
+          <p class="text-neutral-500 text-xs">
+            Changing from <code class="text-neutral-400">@{{ authStore.user?.route_id }}</code> to
+            <code class="text-emerald-400">{{ routeIDInput }}</code>
+          </p>
+        </div>
+
+        <DialogFooter class="gap-2">
+          <Button
+            variant="ghost"
+            class="hover:bg-neutral-800 rounded-xl text-neutral-400"
+            @click="showRouteIDConfirm = false"
+            :disabled="isUpdatingRouteID"
+            >Cancel</Button
+          >
+          <Button
+            @click="doUpdateRouteID"
+            :disabled="isUpdatingRouteID"
+            class="bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold rounded-xl px-6 transition-all duration-300"
+          >
+            {{ isUpdatingRouteID ? 'Updating...' : 'Yes, Change Route ID' }}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1767,22 +1864,26 @@ const pieOptions = {
 
     <Dialog v-model:open="showAnalyticsDialog">
       <DialogContent
-        class="bg-neutral-900 border-neutral-800 text-neutral-100 rounded-2xl max-w-5xl w-11/12 h-[90vh] flex flex-col p-6"
+        class="bg-neutral-900 border-neutral-800 text-neutral-100 rounded-2xl w-[92vw] max-w-6xl h-[92vh] flex flex-col p-0 overflow-hidden"
       >
-        <DialogHeader class="shrink-0">
-          <DialogTitle class="text-xl font-bold flex items-center gap-2">
-            <BarChart3 class="w-5 h-5 text-emerald-400" />
-            Link Performance Analytics
-          </DialogTitle>
-          <DialogDescription class="text-neutral-400 truncate">
-            Analyzing:
-            <code class="text-emerald-300 font-semibold">{{
-              analyticsLink ? getFullShortLink(analyticsLink) : ''
-            }}</code>
-          </DialogDescription>
-        </DialogHeader>
+        <div class="shrink-0 px-6 pt-6 pb-4 border-b border-neutral-800/60">
+          <div class="flex items-start justify-between gap-4">
+            <div>
+              <h2 class="text-xl font-bold flex items-center gap-2">
+                <BarChart3 class="w-5 h-5 text-emerald-400 shrink-0" />
+                Link Performance Analytics
+              </h2>
+              <p class="text-neutral-400 text-sm mt-1 truncate max-w-lg">
+                <span class="text-neutral-500">Tracking:</span>
+                <code class="text-emerald-300 font-semibold ml-1">{{
+                  analyticsLink ? getFullShortLink(analyticsLink) : ''
+                }}</code>
+              </p>
+            </div>
+          </div>
+        </div>
 
-        <div class="flex-1 overflow-y-auto py-6 space-y-8 min-h-0">
+        <div class="flex-1 overflow-y-auto min-h-0 px-6 py-6 space-y-6">
           <div
             v-if="isLoadingAnalytics"
             class="h-64 flex flex-col gap-3 items-center justify-center text-neutral-400"
@@ -1790,98 +1891,222 @@ const pieOptions = {
             <div
               class="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin"
             ></div>
-            <span>Aggregating redirection logs...</span>
+            <span class="text-sm">Aggregating redirection logs...</span>
           </div>
 
-          <div v-else-if="analyticsData" class="space-y-8">
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div v-else-if="analyticsData" class="space-y-6">
+            <div class="grid grid-cols-4 gap-3">
               <div
-                class="bg-neutral-950/60 border border-neutral-800/80 p-6 rounded-2xl flex items-center justify-between"
+                class="bg-gradient-to-br from-emerald-950/60 to-teal-950/40 border border-emerald-500/20 p-4 rounded-2xl flex flex-col justify-between gap-3"
               >
-                <div>
+                <div class="flex items-center justify-between">
                   <span
-                    class="text-xs font-semibold text-neutral-400 uppercase tracking-wider block"
-                    >Total Redirect Clicks</span
+                    class="text-xs font-semibold text-emerald-400/80 uppercase tracking-wide whitespace-nowrap"
+                    >Total Clicks</span
                   >
-                  <span class="text-4xl font-extrabold text-emerald-400 tracking-tight mt-1 block">
-                    {{ analyticsData.total_clicks }}
-                  </span>
+                  <div class="bg-emerald-500/10 p-2 rounded-xl shrink-0">
+                    <TrendingUp class="w-4 h-4 text-emerald-400" />
+                  </div>
                 </div>
-                <div class="bg-emerald-500/10 p-3 rounded-xl text-emerald-400">
-                  <TrendingUp class="w-6 h-6" />
-                </div>
+                <span class="text-5xl font-black text-emerald-400 tracking-tight leading-none">
+                  {{ analyticsData.total_clicks.toLocaleString() }}
+                </span>
+              </div>
+
+              <div
+                class="bg-neutral-950/60 border border-neutral-800/80 p-4 rounded-2xl flex flex-col justify-between gap-2"
+              >
+                <span
+                  class="text-xs font-semibold text-neutral-400 uppercase tracking-wide whitespace-nowrap"
+                  >Today</span
+                >
+                <span class="text-3xl font-black text-neutral-100 tracking-tight leading-none">
+                  {{ analyticsData.clicks_trend?.slice(-1)[0]?.count ?? 0 }}
+                </span>
+                <span class="text-xs text-neutral-500">clicks so far</span>
+              </div>
+
+              <div
+                class="bg-neutral-950/60 border border-neutral-800/80 p-4 rounded-2xl flex flex-col justify-between gap-2"
+              >
+                <span
+                  class="text-xs font-semibold text-neutral-400 uppercase tracking-wide whitespace-nowrap"
+                  >Yesterday</span
+                >
+                <span class="text-3xl font-black text-neutral-100 tracking-tight leading-none">
+                  {{ analyticsData.clicks_trend?.slice(-2, -1)[0]?.count ?? 0 }}
+                </span>
+                <span class="text-xs text-neutral-500">clicks</span>
+              </div>
+
+              <div
+                class="bg-neutral-950/60 border border-neutral-800/80 p-4 rounded-2xl flex flex-col justify-between gap-2"
+              >
+                <span
+                  class="text-xs font-semibold text-neutral-400 uppercase tracking-wide whitespace-nowrap"
+                  >Last 7 Days</span
+                >
+                <span class="text-3xl font-black text-neutral-100 tracking-tight leading-none">
+                  {{
+                    analyticsData.clicks_trend?.reduce((s: number, t: any) => s + t.count, 0) ?? 0
+                  }}
+                </span>
+                <span class="text-xs text-neutral-500">clicks</span>
               </div>
             </div>
 
-            <div class="bg-neutral-950/40 border border-neutral-800/80 p-6 rounded-2xl">
-              <h4 class="text-sm font-bold text-neutral-300 mb-4 flex items-center gap-2">
-                <ChevronRight class="w-4 h-4 text-emerald-400" /> Clicks Over Time (Last 7 Days)
+            <div class="bg-neutral-950/40 border border-neutral-800/60 p-6 rounded-2xl">
+              <h4 class="text-sm font-bold text-neutral-200 mb-5 flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                Clicks Over Time
+                <span class="text-neutral-500 font-normal text-xs">— last 7 days</span>
               </h4>
-              <div class="h-64">
+              <div class="h-52">
                 <Line v-if="lineChartData" :data="lineChartData" :options="chartOptions" />
               </div>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div
-                class="bg-neutral-950/40 border border-neutral-800/80 p-6 rounded-2xl flex flex-col h-80"
-              >
-                <h4 class="text-xs font-bold text-neutral-400 uppercase tracking-wider mb-4">
-                  Top Referral Sources
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div class="bg-neutral-950/40 border border-neutral-800/60 p-5 rounded-2xl space-y-4">
+                <h4
+                  class="text-xs font-bold text-neutral-400 uppercase tracking-wider flex items-center gap-1.5"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 20 20"
+                    fill="currentColor"
+                    class="w-3.5 h-3.5 text-emerald-400"
+                  >
+                    <path
+                      fill-rule="evenodd"
+                      d="M12.207 2.232a.75.75 0 0 0 .025 1.06l4.146 3.958H6.375a5.375 5.375 0 0 0 0 10.75H9.75a.75.75 0 0 0 0-1.5H6.375a3.875 3.875 0 0 1 0-7.75h10.003l-4.146 3.957a.75.75 0 0 0 1.036 1.085l5.5-5.25a.75.75 0 0 0 0-1.085l-5.5-5.25a.75.75 0 0 0-1.035.025Z"
+                      clip-rule="evenodd"
+                    />
+                  </svg>
+                  Referral Sources
                 </h4>
-                <div class="flex-1 min-h-0 relative flex items-center justify-center">
-                  <Pie
-                    v-if="getPieChartData(analyticsData.referrers)"
-                    :data="getPieChartData(analyticsData.referrers)!"
-                    :options="pieOptions"
-                  />
-                  <span v-else class="text-xs text-neutral-500">No referrer logs recorded</span>
+                <div v-if="analyticsData.referrers?.length" class="space-y-3">
+                  <div
+                    v-for="item in analyticsData.referrers.slice(0, 6)"
+                    :key="item.name"
+                    class="space-y-1"
+                  >
+                    <div class="flex justify-between text-xs">
+                      <span class="text-neutral-300 truncate max-w-[70%]">{{
+                        item.name || 'Direct'
+                      }}</span>
+                      <span class="text-neutral-500 shrink-0 ml-2">{{ item.value }}</span>
+                    </div>
+                    <div class="h-1.5 bg-neutral-800 rounded-full overflow-hidden">
+                      <div
+                        class="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full transition-all duration-500"
+                        :style="{
+                          width: `${Math.round((item.value / analyticsData.referrers[0].value) * 100)}%`,
+                        }"
+                      ></div>
+                    </div>
+                  </div>
                 </div>
+                <p v-else class="text-xs text-neutral-600 py-4 text-center">No referrer data yet</p>
               </div>
 
-              <div
-                class="bg-neutral-950/40 border border-neutral-800/80 p-6 rounded-2xl flex flex-col h-80"
-              >
-                <h4 class="text-xs font-bold text-neutral-400 uppercase tracking-wider mb-4">
-                  Browser Distribution
+              <div class="bg-neutral-950/40 border border-neutral-800/60 p-5 rounded-2xl space-y-4">
+                <h4
+                  class="text-xs font-bold text-neutral-400 uppercase tracking-wider flex items-center gap-1.5"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 20 20"
+                    fill="currentColor"
+                    class="w-3.5 h-3.5 text-blue-400"
+                  >
+                    <path
+                      fill-rule="evenodd"
+                      d="M10 2a8 8 0 1 0 0 16A8 8 0 0 0 10 2ZM7.94 5.5a7.02 7.02 0 0 0-1.415 1H8.5a8.5 8.5 0 0 1 .085-1H7.94ZM6.083 8a7.02 7.02 0 0 0-.283 2H3.583A6.52 6.52 0 0 1 4.267 8H6.083ZM5.8 12a7.02 7.02 0 0 0 .283 2H4.267A6.52 6.52 0 0 1 3.583 12H5.8Zm1.657 3.5a7.02 7.02 0 0 0 1.415 1H8.585A8.5 8.5 0 0 1 8.5 15.5H7.457Zm3.128 1a7.02 7.02 0 0 0 1.416-1h-1.029a8.5 8.5 0 0 1-.387 1Zm2.83-1a7.02 7.02 0 0 0 1.415-1H12.543a8.5 8.5 0 0 1-.085 1h1.257ZM13.917 12a7.02 7.02 0 0 0 .283-2h2.217A6.52 6.52 0 0 1 15.733 12H13.917Zm.283-4a7.02 7.02 0 0 0-.283-2h1.816a6.52 6.52 0 0 1 .684 2H14.2Z"
+                      clip-rule="evenodd"
+                    />
+                  </svg>
+                  Browsers
                 </h4>
-                <div class="flex-1 min-h-0 relative flex items-center justify-center">
-                  <Pie
-                    v-if="getPieChartData(analyticsData.browsers)"
-                    :data="getPieChartData(analyticsData.browsers)!"
-                    :options="pieOptions"
-                  />
-                  <span v-else class="text-xs text-neutral-500">No browser logs recorded</span>
+                <div v-if="analyticsData.browsers?.length" class="space-y-3">
+                  <div
+                    v-for="item in analyticsData.browsers.slice(0, 6)"
+                    :key="item.name"
+                    class="space-y-1"
+                  >
+                    <div class="flex justify-between text-xs">
+                      <span class="text-neutral-300 truncate max-w-[70%]">{{
+                        item.name || 'Unknown'
+                      }}</span>
+                      <span class="text-neutral-500 shrink-0 ml-2">{{ item.value }}</span>
+                    </div>
+                    <div class="h-1.5 bg-neutral-800 rounded-full overflow-hidden">
+                      <div
+                        class="h-full bg-gradient-to-r from-blue-500 to-cyan-400 rounded-full transition-all duration-500"
+                        :style="{
+                          width: `${Math.round((item.value / analyticsData.browsers[0].value) * 100)}%`,
+                        }"
+                      ></div>
+                    </div>
+                  </div>
                 </div>
+                <p v-else class="text-xs text-neutral-600 py-4 text-center">No browser data yet</p>
               </div>
 
-              <div
-                class="bg-neutral-950/40 border border-neutral-800/80 p-6 rounded-2xl flex flex-col h-80"
-              >
-                <h4 class="text-xs font-bold text-neutral-400 uppercase tracking-wider mb-4">
-                  OS Distribution
+              <div class="bg-neutral-950/40 border border-neutral-800/60 p-5 rounded-2xl space-y-4">
+                <h4
+                  class="text-xs font-bold text-neutral-400 uppercase tracking-wider flex items-center gap-1.5"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 20 20"
+                    fill="currentColor"
+                    class="w-3.5 h-3.5 text-violet-400"
+                  >
+                    <path
+                      fill-rule="evenodd"
+                      d="M2 4.25A2.25 2.25 0 0 1 4.25 2h11.5A2.25 2.25 0 0 1 18 4.25v8.5A2.25 2.25 0 0 1 15.75 15h-3.105a3.501 3.501 0 0 0 1.1 1.677A.75.75 0 0 1 13.26 18H6.74a.75.75 0 0 1-.484-1.323A3.501 3.501 0 0 0 7.355 15H4.25A2.25 2.25 0 0 1 2 12.75v-8.5Zm1.5 0a.75.75 0 0 1 .75-.75h11.5a.75.75 0 0 1 .75.75v7.5a.75.75 0 0 1-.75.75H4.25a.75.75 0 0 1-.75-.75v-7.5Z"
+                      clip-rule="evenodd"
+                    />
+                  </svg>
+                  Operating Systems
                 </h4>
-                <div class="flex-1 min-h-0 relative flex items-center justify-center">
-                  <Pie
-                    v-if="getPieChartData(analyticsData.oss)"
-                    :data="getPieChartData(analyticsData.oss)!"
-                    :options="pieOptions"
-                  />
-                  <span v-else class="text-xs text-neutral-500">No OS logs recorded</span>
+                <div v-if="analyticsData.oss?.length" class="space-y-3">
+                  <div
+                    v-for="item in analyticsData.oss.slice(0, 6)"
+                    :key="item.name"
+                    class="space-y-1"
+                  >
+                    <div class="flex justify-between text-xs">
+                      <span class="text-neutral-300 truncate max-w-[70%]">{{
+                        item.name || 'Unknown'
+                      }}</span>
+                      <span class="text-neutral-500 shrink-0 ml-2">{{ item.value }}</span>
+                    </div>
+                    <div class="h-1.5 bg-neutral-800 rounded-full overflow-hidden">
+                      <div
+                        class="h-full bg-gradient-to-r from-violet-500 to-purple-400 rounded-full transition-all duration-500"
+                        :style="{
+                          width: `${Math.round((item.value / analyticsData.oss[0].value) * 100)}%`,
+                        }"
+                      ></div>
+                    </div>
+                  </div>
                 </div>
+                <p v-else class="text-xs text-neutral-600 py-4 text-center">No OS data yet</p>
               </div>
             </div>
           </div>
         </div>
 
-        <DialogFooter class="shrink-0 pt-4 border-t border-neutral-800/40">
+        <div class="shrink-0 px-6 py-4 border-t border-neutral-800/40 flex justify-end">
           <Button
             class="bg-neutral-800 hover:bg-neutral-750 text-neutral-200 rounded-xl px-6"
             @click="showAnalyticsDialog = false"
           >
-            Close Panel
+            Close
           </Button>
-        </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
 
