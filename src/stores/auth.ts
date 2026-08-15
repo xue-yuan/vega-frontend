@@ -1,5 +1,6 @@
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
+import { apiRequest } from '@/lib/api'
 
 interface User {
   id: string
@@ -41,11 +42,22 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.setItem('auth_user', JSON.stringify(newUser))
   }
 
-  function logout() {
+  function clearSession() {
     token.value = null
     user.value = null
     localStorage.removeItem('auth_token')
     localStorage.removeItem('auth_user')
+  }
+
+  async function logout() {
+    if (token.value) {
+      try {
+        await apiRequest('/auth/logout', { method: 'POST' })
+      } catch (err) {
+        console.error('Failed to revoke token on the server', err)
+      }
+    }
+    clearSession()
   }
 
   function updateRouteID(newRouteID: string | null) {
@@ -63,6 +75,7 @@ export const useAuthStore = defineStore('auth', () => {
     initialize,
     login,
     logout,
+    clearSession,
     updateRouteID,
   }
 })

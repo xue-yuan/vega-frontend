@@ -84,13 +84,12 @@ const routeIDSuccess = ref(false)
 
 const currentPage = ref(1)
 const pageSize = ref(6)
-const totalPages = computed(() => Math.ceil(links.value.length / pageSize.value))
-const paginatedLinks = computed(() => {
-  return links.value.slice(
-    (currentPage.value - 1) * pageSize.value,
-    currentPage.value * pageSize.value,
-  )
-})
+const totalLinks = ref(0)
+const totalPages = computed(() => Math.ceil(totalLinks.value / pageSize.value))
+const firstShown = computed(() =>
+  totalLinks.value === 0 ? 0 : (currentPage.value - 1) * pageSize.value + 1,
+)
+const lastShown = computed(() => (currentPage.value - 1) * pageSize.value + links.value.length)
 
 const originalUrl = ref('')
 const customHash = ref('')
@@ -156,15 +155,21 @@ const showRouteIDConfirm = ref(false)
 
 const fetchLinks = async () => {
   try {
-    const res = await api.get('/links')
-    links.value = res
-    if (currentPage.value > totalPages.value) {
-      currentPage.value = Math.max(1, totalPages.value)
+    const res = await api.get(`/links?page=${currentPage.value}&limit=${pageSize.value}`)
+    links.value = res.links
+    totalLinks.value = res.total
+
+    if (currentPage.value > 1 && links.value.length === 0 && totalLinks.value > 0) {
+      currentPage.value = Math.min(currentPage.value - 1, Math.max(1, totalPages.value))
     }
   } catch (err) {
     console.error('Failed to fetch links', err)
   }
 }
+
+watch(currentPage, () => {
+  fetchLinks()
+})
 
 onMounted(() => {
   if (authStore.user?.route_id) {
@@ -173,10 +178,17 @@ onMounted(() => {
   fetchLinks()
 })
 
-const handleLogout = () => {
-  authStore.logout()
+const handleLogout = async () => {
+  await authStore.logout()
   router.push('/login')
 }
+
+watch(routeIDInput, (value) => {
+  const normalized = value.replace(/^@+/, '').toLowerCase()
+  if (normalized !== value) {
+    routeIDInput.value = normalized
+  }
+})
 
 const handleUpdateRouteID = async () => {
   if (!routeIDInput.value) return
@@ -288,7 +300,11 @@ const handleCreateLink = async () => {
     isGeoTargeted.value = false
     geoRules.value = []
 
-    await fetchLinks()
+    if (currentPage.value !== 1) {
+      currentPage.value = 1
+    } else {
+      await fetchLinks()
+    }
   } catch (err: any) {
     createError.value = err.message || 'Failed to create short URL.'
   } finally {
@@ -342,19 +358,19 @@ const handleUpdateLink = async () => {
 
     const payload: any = {
       clear_password: editClearPassword.value,
-      og_title: editOgTitle.value.trim() || null,
-      og_description: editOgDescription.value.trim() || null,
-      og_image: editOgImage.value.trim() || null,
+      og_title: editOgTitle.value.trim(),
+      og_description: editOgDescription.value.trim(),
+      og_image: editOgImage.value.trim(),
       clear_expiration: editClearExpiration.value,
       is_one_time: editIsOneTime.value,
-      fallback_url: editFallbackUrl.value.trim() || null,
+      fallback_url: editFallbackUrl.value.trim(),
       is_ab_test: editIsABTest.value,
       ab_destinations: editABDestinations.value
         .filter((d) => d.url.trim() !== '')
         .map((d) => ({ url: d.url.trim(), weight: Number(d.weight) })),
-      ios_url: editEnableDevice.value ? editIosUrl.value.trim() || null : null,
-      android_url: editEnableDevice.value ? editAndroidUrl.value.trim() || null : null,
-      desktop_url: editEnableDevice.value ? editDesktopUrl.value.trim() || null : null,
+      ios_url: editEnableDevice.value ? editIosUrl.value.trim() : '',
+      android_url: editEnableDevice.value ? editAndroidUrl.value.trim() : '',
+      desktop_url: editEnableDevice.value ? editDesktopUrl.value.trim() : '',
       is_geo_targeted: editIsGeoTargeted.value,
       geo_rules: editIsGeoTargeted.value
         ? editGeoRules.value
@@ -1217,7 +1233,7 @@ const pieOptions = {
 
               <div v-else class="grid gap-4 grid-cols-1 md:grid-cols-2 xl:grid-cols-3">
                 <div
-                  v-for="link in paginatedLinks"
+                  v-for="link in links"
                   :key="link.id"
                   class="group relative bg-neutral-950/60 border border-neutral-800/60 rounded-xl p-5 transition-all duration-300 hover:border-emerald-500/30 hover:shadow-lg hover:shadow-emerald-500/5 hover:bg-neutral-950/80 flex flex-col justify-between"
                 >
@@ -1399,10 +1415,7 @@ const pieOptions = {
                 class="flex items-center justify-between border-t border-neutral-800/30 pt-5 mt-5"
               >
                 <div class="text-xs text-neutral-500">
-                  Showing {{ Math.min((currentPage - 1) * pageSize + 1, links.length) }}–{{
-                    Math.min(currentPage * pageSize, links.length)
-                  }}
-                  of {{ links.length }} links
+                  Showing {{ firstShown }}–{{ lastShown }} of {{ totalLinks }} links
                 </div>
                 <div class="flex items-center gap-2">
                   <Button
@@ -1902,7 +1915,10 @@ const pieOptions = {
                 <div class="flex items-center justify-between">
                   <span
                     class="text-xs font-semibold text-emerald-400/80 uppercase tracking-wide whitespace-nowrap"
-                    >Total Clicks</span
+                    >Total Clicks
+                    <span class="text-emerald-400/40 font-normal normal-case tracking-normal"
+                      >— all time</span
+                    ></span
                   >
                   <div class="bg-emerald-500/10 p-2 rounded-xl shrink-0">
                     <TrendingUp class="w-4 h-4 text-emerald-400" />
@@ -1984,6 +2000,7 @@ const pieOptions = {
                     />
                   </svg>
                   Referral Sources
+                  <span class="text-neutral-600 font-normal normal-case tracking-normal">— 7d</span>
                 </h4>
                 <div v-if="analyticsData.referrers?.length" class="space-y-3">
                   <div
@@ -2027,6 +2044,7 @@ const pieOptions = {
                     />
                   </svg>
                   Browsers
+                  <span class="text-neutral-600 font-normal normal-case tracking-normal">— 7d</span>
                 </h4>
                 <div v-if="analyticsData.browsers?.length" class="space-y-3">
                   <div
@@ -2070,6 +2088,7 @@ const pieOptions = {
                     />
                   </svg>
                   Operating Systems
+                  <span class="text-neutral-600 font-normal normal-case tracking-normal">— 7d</span>
                 </h4>
                 <div v-if="analyticsData.oss?.length" class="space-y-3">
                   <div

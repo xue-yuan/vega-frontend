@@ -34,7 +34,7 @@ export async function apiRequest(path: string, options: FetchOptions = {}) {
   })
 
   if (response.status === 401) {
-    authStore.logout()
+    authStore.clearSession()
     if (
       window.location.pathname !== '/login' &&
       !window.location.pathname.startsWith('/verify-password')

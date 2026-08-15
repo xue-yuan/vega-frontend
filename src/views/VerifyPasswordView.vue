@@ -11,6 +11,18 @@ const route = useRoute()
 const linkId = route.params.id as string
 const redirectPath = (route.query.redirect as string) || ''
 
+const resolveRedirect = (path: string): string | null => {
+  if (!path.startsWith('/') || path.startsWith('//') || path.startsWith('/\\')) return null
+
+  try {
+    const base = new URL(api.baseUrl)
+    const target = new URL(path, base)
+    return target.origin === base.origin ? target.href : null
+  } catch {
+    return null
+  }
+}
+
 const password = ref('')
 const isLoading = ref(false)
 const errorMsg = ref('')
@@ -22,10 +34,14 @@ const handleVerify = async () => {
     isLoading.value = true
     errorMsg.value = ''
 
+    const target = redirectPath ? resolveRedirect(redirectPath) : null
+
     await api.post(`/links/${linkId}/verify-password`, { password: password.value })
 
-    if (redirectPath) {
-      window.location.href = `${api.baseUrl}${redirectPath}`
+    if (target) {
+      window.location.href = target
+    } else if (redirectPath) {
+      errorMsg.value = 'Verification successful, but the redirection path is invalid.'
     } else {
       errorMsg.value = 'Verification successful, but redirection path is missing.'
     }
