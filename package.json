@@ -1,5 +1,5 @@
 {
-  "name": "vega",
+  "name": "vega-frontend",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -52,7 +52,7 @@
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "11.9.0",
+      "version": "12.15.0",
       "onFail": "download"
     }
   },
