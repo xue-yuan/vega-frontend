@@ -41,3 +41,6 @@ __screenshots__/
 !.vscode/settings.json
 !.vscode/extensions.json
 .env
+.vercel
+.env*
+!.env.example

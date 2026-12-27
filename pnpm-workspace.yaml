@@ -28,4 +28,6 @@ catalog:
   vitest: 4.1.9
   vite-plus: latest
 allowBuilds:
-  vue-demi: set this to true or false
+  # Its postinstall only switches between Vue 2 and 3 builds; the default is
+  # already Vue 3, so it never needs to run.
+  vue-demi: false
