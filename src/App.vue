@@ -7,6 +7,10 @@ import { RouterView } from 'vue-router'
 </template>
 
 <style>
+html {
+  color-scheme: dark;
+}
+
 html,
 body {
   margin: 0;
